@@ -46,6 +46,7 @@ public class RelationshipTypeConfiguration {
             throw new IllegalArgumentException(
                     "A non-empty relationship config key of at most 255 characters is required");
         }
+
         this.id = id;
     }
 
