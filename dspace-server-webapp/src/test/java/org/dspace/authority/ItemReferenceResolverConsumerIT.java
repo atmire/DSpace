@@ -71,6 +71,17 @@ public class ItemReferenceResolverConsumerIT extends AbstractControllerIntegrati
     @Before
     public void setup() throws Exception {
         choiceAuthorityService.getChoiceAuthoritiesNames(); // initialize the ChoiceAuthorityService
+        configurationService.setProperty("plugin.named.org.dspace.content.authority.ChoiceAuthority",
+                                         new String[] {
+                                             "org.dspace.content.authority.OrcidAuthority = AuthorAuthority"
+                                         });
+        configurationService.setProperty("choices.plugin.dc.contributor.author", "AuthorAuthority");
+        configurationService.setProperty("choices.presentation.dc.contributor.author", "suggest");
+        configurationService.setProperty("authority.controlled.dc.contributor.author", "true");
+        configurationService.setProperty("cris.ItemAuthority.AuthorAuthority.entityType", "Person");
+        pluginService.clearNamedPluginClasses();
+        choiceAuthorityService.clearCache();
+        metadataAuthorityService.clearCache();
         installItemService = ContentServiceFactory.getInstance().getInstallItemService();
 
         context.turnOffAuthorisationSystem();
@@ -184,24 +195,12 @@ public class ItemReferenceResolverConsumerIT extends AbstractControllerIntegrati
         secondItem = context.reloadEntity(secondItem);
         assertThat(secondItem.getMetadata(), hasItem(with("dc.contributor.author", "Stephen King", null,
                                                           itemWithOrcid.getID().toString(), 0, 600)));
-        configurationService.setProperty("previousOverrideMetadataValue", previousOverrideMetadataValue);
+        configurationService.setProperty("cris.item-reference-resolution.override-metadata-value",
+                                         previousOverrideMetadataValue);
     }
 
     @Test
     public void testItemReferenceResolverConsumerOrcidMetadataTitleNotToUpdate() throws Exception {
-
-        configurationService.setProperty("plugin.named.org.dspace.content.authority.ChoiceAuthority",
-                                         new String[] {
-                                             "org.dspace.content.authority.OrcidAuthority = AuthorAuthority"
-                                            });
-        configurationService.setProperty("choices.plugin.dc.contributor.author", "AuthorAuthority");
-        configurationService.setProperty("choices.presentation.dc.contributor.author", "suggest");
-        configurationService.setProperty("authority.controlled.dc.contributor.author", "true");
-        configurationService.setProperty("cris.ItemAuthority.AuthorAuthority.entityType", "Person");
-        pluginService.clearNamedPluginClasses();
-        choiceAuthorityService.clearCache();
-        metadataAuthorityService.clearCache();
-
         //When cris.item-reference-resolution.override-metadata-value is true update Title
         context.turnOffAuthorisationSystem();
         boolean previousOverrideMetadataValue = configurationService
@@ -247,7 +246,8 @@ public class ItemReferenceResolverConsumerIT extends AbstractControllerIntegrati
         secondItem = context.reloadEntity(secondItem);
         assertThat(secondItem.getMetadata(), hasItem(with("dc.contributor.author", "H. P. Lovecraft", null,
                                                           itemWithOrcid.getID().toString(), 0, 600)));
-        configurationService.setProperty("previousOverrideMetadataValue", previousOverrideMetadataValue);
+        configurationService.setProperty("cris.item-reference-resolution.override-metadata-value",
+                                         previousOverrideMetadataValue);
     }
 
     @Test
