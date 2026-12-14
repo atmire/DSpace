@@ -21,6 +21,7 @@ import static org.mockito.Mockito.when;
 
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import org.dspace.AbstractIntegrationTestWithDatabase;
@@ -86,29 +87,29 @@ public class AuthorityBackedRelationshipServiceIT extends AbstractIntegrationTes
         ConfigurationService config = dspace.getSingletonService(ConfigurationService.class);
         config.setProperty("cris-consumer.skip-empty-authority", true);
         ChoiceAuthorityService choices =
-                ContentAuthorityServiceFactory.getInstance().getChoiceAuthorityService();
+            ContentAuthorityServiceFactory.getInstance().getChoiceAuthorityService();
         choices.getChoiceAuthoritiesNames();
         config.setProperty("plugin.named.org.dspace.content.authority.ChoiceAuthority",
-            new String[] { "org.dspace.content.authority.ItemAuthority = AuthorAuthority" });
+                           new String[] { "org.dspace.content.authority.ItemAuthority = AuthorAuthority" });
         config.setProperty("choices.plugin.dc.contributor.author", "AuthorAuthority");
         config.setProperty("choices.plugin.dc.contributor.editor", "AuthorAuthority");
         config.setProperty("authority.controlled.dc.contributor.author", "true");
         config.setProperty("authority.controlled.dc.contributor.editor", "true");
         config.setProperty("cris.ItemAuthority.AuthorAuthority.entityType", "Person");
         CoreServiceFactory.getInstance()
-                .getPluginService()
-                .clearNamedPluginClasses();
+                          .getPluginService()
+                          .clearNamedPluginClasses();
         choices.clearCache();
         ContentAuthorityServiceFactory.getInstance()
-                .getMetadataAuthorityService()
-                .clearCache();
+                                      .getMetadataAuthorityService()
+                                      .clearCache();
 
         context.turnOffAuthorisationSystem();
         Community community = CommunityBuilder.createCommunity(context).withName("community").build();
         collection = CollectionBuilder.createCollection(context, community).withName("collection").build();
         // No authority is set initially: the test explicitly exercises promotion.
         owner = ItemBuilder.createItem(context, collection).withTitle("publication")
-            .withEntityType("Publication").withAuthor("Smith, John").build();
+                           .withEntityType("Publication").withAuthor("Smith, John").build();
         target = ItemBuilder.createItem(context, collection).withTitle("person").withEntityType("Person").build();
         context.restoreAuthSystemState();
     }
@@ -146,7 +147,7 @@ public class AuthorityBackedRelationshipServiceIT extends AbstractIntegrationTes
 
         // The Person side has no configured primary field, so no metadata is written on that endpoint.
         assertThat(values.stream().noneMatch(candidate -> candidate.getDSpaceObject().getID()
-            .equals(target.getID())), is(true));
+                                                                   .equals(target.getID())), is(true));
 
         // The relationship still exists and stays navigable from both endpoints.
         assertThat(relationshipService.findByItem(context, owner), hasItem(relationship));
@@ -161,7 +162,7 @@ public class AuthorityBackedRelationshipServiceIT extends AbstractIntegrationTes
         assertThat(second.getID(), equalTo(first.getID()));
         Item other = ItemBuilder.createItem(context, collection).withTitle("other").withEntityType("Person").build();
         assertThrows(IllegalArgumentException.class,
-            () -> service.promoteResolvedAuthority(context, owner, author(), other));
+                     () -> service.promoteResolvedAuthority(context, owner, author(), other));
     }
 
     @Test
@@ -200,7 +201,7 @@ public class AuthorityBackedRelationshipServiceIT extends AbstractIntegrationTes
         assertThat(itemService.getMetadataByMetadataString(owner, "additional.affiliation.name"), hasSize(0));
         assertThat(itemService.getMetadataByMetadataString(owner, "additional.identifier.orcid"), hasSize(1));
         assertThat(itemService.getMetadataByMetadataString(owner, "additional.identifier.orcid").get(0).getID(),
-            equalTo(kept.getID()));
+                   equalTo(kept.getID()));
     }
 
     @Test
@@ -210,7 +211,7 @@ public class AuthorityBackedRelationshipServiceIT extends AbstractIntegrationTes
         MetadataValue additional = addAdditional(relationship, "additional.affiliation.name", "4Science");
         List<MetadataValue> values = List.of(additional, author());
         assertThrows(IllegalArgumentException.class,
-            () -> service.removeAdditionalRelationshipMetadata(context, relationship, values));
+                     () -> service.removeAdditionalRelationshipMetadata(context, relationship, values));
         context.restoreAuthSystemState();
 
         owner = context.reloadEntity(owner);
@@ -223,9 +224,9 @@ public class AuthorityBackedRelationshipServiceIT extends AbstractIntegrationTes
         context.turnOffAuthorisationSystem();
         Relationship relationship = service.promoteResolvedAuthority(context, owner, author(), target);
         MetadataValue unrelated = itemService.addMetadata(context, owner, "additional", "affiliation", "name",
-            null, "Plain");
+                                                          null, "Plain");
         assertThrows(IllegalArgumentException.class,
-            () -> service.removeAdditionalRelationshipMetadata(context, relationship, List.of(unrelated)));
+                     () -> service.removeAdditionalRelationshipMetadata(context, relationship, List.of(unrelated)));
         context.restoreAuthSystemState();
     }
 
@@ -240,12 +241,13 @@ public class AuthorityBackedRelationshipServiceIT extends AbstractIntegrationTes
         context.setCurrentUser(user);
         try {
             assertThrows(AuthorizeException.class,
-                () -> service.removeAdditionalRelationshipMetadata(context, relationship, List.of(additional)));
+                         () -> service.removeAdditionalRelationshipMetadata(context, relationship,
+                                                                            List.of(additional)));
         } finally {
             context.setCurrentUser(admin);
         }
         assertThat(itemService.getMetadataByMetadataString(context.reloadEntity(owner),
-            "additional.affiliation.name"), hasSize(1));
+                                                           "additional.affiliation.name"), hasSize(1));
     }
 
     @Test
@@ -256,7 +258,7 @@ public class AuthorityBackedRelationshipServiceIT extends AbstractIntegrationTes
         MetadataValue second = addAdditional(relationship, "additional.identifier.orcid", "0000-0002-9079-593X");
         MetadataValue third = addAdditional(relationship, "additional.affiliation.name", "Other");
         service.removeAdditionalRelationshipMetadata(context, relationship,
-            List.of(first, second, third, first));
+                                                     List.of(first, second, third, first));
         context.restoreAuthSystemState();
 
         owner = context.reloadEntity(owner);
@@ -270,7 +272,7 @@ public class AuthorityBackedRelationshipServiceIT extends AbstractIntegrationTes
     public void testAuthorityFallbackWithExplicitKeyOnDifferentEntityType() throws Exception {
         context.turnOffAuthorisationSystem();
         Item dataset = ItemBuilder.createItem(context, collection).withTitle("dataset")
-            .withEntityType("DataSet").withAuthor("Someone").build();
+                                  .withEntityType("DataSet").withAuthor("Someone").build();
         MetadataValue author = itemService.getMetadata(dataset, "dc", "contributor", "author", Item.ANY).get(0);
 
         // The explicit bean only covers Publication -> Person. A DataSet can still use the linked-entity
@@ -298,20 +300,23 @@ public class AuthorityBackedRelationshipServiceIT extends AbstractIntegrationTes
         RelationshipConfigurationServiceImpl configurations = new DSpace().getServiceManager().getServiceByName(
             RelationshipConfigurationServiceImpl.class.getCanonicalName(), RelationshipConfigurationServiceImpl.class);
         assertThat(configurations.getRelationshipConfig(context, relationship).getLeftPrimaryMetadataField()
-            .orElse(null), equalTo("dc.contributor.editor"));
+                                 .orElse(null), equalTo("dc.contributor.editor"));
     }
 
     @Test
     public void testCreationRejectsUnresolvableConfigurationKey() throws Exception {
         context.turnOffAuthorisationSystem();
-        RelationshipTypeConfiguration unknown = new RelationshipTypeConfiguration();
-        unknown.setId("nonexistent-config");
-        unknown.setLeftEntityTypes(Set.of("Publication"));
-        unknown.setRightEntityTypes(Set.of("Person"));
-        unknown.setLeftPrimaryMetadataField("dc.contributor.author");
+        RelationshipTypeConfiguration unknown = new RelationshipTypeConfiguration(
+            "nonexistent-config",
+            Set.of("Publication"),
+            Set.of("Person"),
+            "dc.contributor.author",
+            null,
+            Map.of(),
+            Map.of());
 
         assertThrows(IllegalArgumentException.class,
-            () -> relationshipService.createConfigBackedRelationship(context, owner, target, unknown));
+                     () -> relationshipService.createConfigBackedRelationship(context, owner, target, unknown));
         assertThat(relationshipService.findByItem(context, owner), hasSize(0));
     }
 
@@ -339,12 +344,12 @@ public class AuthorityBackedRelationshipServiceIT extends AbstractIntegrationTes
         Relationship first = service.promoteResolvedAuthority(context, owner, author(), target);
         Integer firstId = first.getID();
         Item replacement = ItemBuilder.createItem(context, collection).withTitle("replacement")
-            .withEntityType("Person").build();
+                                      .withEntityType("Person").build();
 
         service.removeRelationshipAndMetadata(context, first);
         assertThat(itemService.getMetadata(owner, "dc", "contributor", "author", Item.ANY), hasSize(0));
         itemService.addMetadata(context, owner, "dc", "contributor", "author", null, "Smith, John",
-            replacement.getID().toString(), Choices.CF_ACCEPTED);
+                                replacement.getID().toString(), Choices.CF_ACCEPTED);
         Relationship second = service.promoteResolvedAuthority(context, owner, author(), replacement);
 
         assertThat(relationshipService.find(context, firstId), nullValue());
@@ -361,12 +366,14 @@ public class AuthorityBackedRelationshipServiceIT extends AbstractIntegrationTes
             RelationshipConfigurationServiceImpl.class.getCanonicalName(), RelationshipConfigurationServiceImpl.class);
         Object original = ReflectionTestUtils.getField(configurations, "configurations");
 
-        RelationshipTypeConfiguration twoSided = new RelationshipTypeConfiguration();
-        twoSided.setId("test:two-sided-title");
-        twoSided.setLeftEntityTypes(Set.of("Publication"));
-        twoSided.setRightEntityTypes(Set.of("Person"));
-        twoSided.setLeftPrimaryMetadataField("dc.title");
-        twoSided.setRightPrimaryMetadataField("dc.title");
+        RelationshipTypeConfiguration twoSided = new RelationshipTypeConfiguration(
+            "test:two-sided-title",
+            Set.of("Publication"),
+            Set.of("Person"),
+            "dc.title",
+            "dc.title",
+            Map.of(),
+            Map.of());
         Relationship created = null;
         ReflectionTestUtils.setField(configurations, "configurations", List.of(twoSided));
         try {
@@ -379,7 +386,7 @@ public class AuthorityBackedRelationshipServiceIT extends AbstractIntegrationTes
             assertThat(created.getRelationshipConfigKey(), equalTo(twoSided.getId()));
             assertThat(personTitle.getRelationship().getID(), equalTo(created.getID()));
             assertThat(configurations.getRelationshipConfig(context, created).getId(),
-                equalTo(twoSided.getId()));
+                       equalTo(twoSided.getId()));
         } finally {
             try {
                 if (created != null) {

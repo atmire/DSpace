@@ -204,8 +204,8 @@ public class AuthorityBackedRelationshipLifecycleIT extends AbstractControllerIn
         List<Operation> ops = new ArrayList<>();
         ops.add(new RemoveOperation("/metadata/ds-rel-test.contributor.author/0"));
         getClient(token).perform(patch("/api/core/items/" + publication.getID())
-                            .content(getPatchContent(ops))
-                            .contentType(MediaType.APPLICATION_JSON_PATCH_JSON))
+                                     .content(getPatchContent(ops))
+                                     .contentType(MediaType.APPLICATION_JSON_PATCH_JSON))
                         .andExpect(status().isOk());
 
         publication = context.reloadEntity(publication);
@@ -404,12 +404,12 @@ public class AuthorityBackedRelationshipLifecycleIT extends AbstractControllerIn
                                  .build();
 
         Item person2 = ItemBuilder.createItem(context, personCollection)
-                                 .withTitle("Jane Doe")
-                                 .build();
+                                  .withTitle("Jane Doe")
+                                  .build();
 
         Item person3 = ItemBuilder.createItem(context, personCollection)
-                                 .withTitle("Jane Doe")
-                                 .build();
+                                  .withTitle("Jane Doe")
+                                  .build();
 
         Item publication = ItemBuilder.createItem(context, publicationCollection)
                                       .withTitle("Publication")
@@ -494,11 +494,14 @@ public class AuthorityBackedRelationshipLifecycleIT extends AbstractControllerIn
 
         // Simulate a restart where the same configuration key now designates a different primary field. The key
         // still resolves, so the removal must not fail; the old author value is no longer the primary.
-        RelationshipTypeConfiguration redefined = new RelationshipTypeConfiguration();
-        redefined.setId("authority:ds-rel-test.contributor.author");
-        redefined.setLeftEntityTypes(Set.of("Publication"));
-        redefined.setRightEntityTypes(Set.of("Person"));
-        redefined.setLeftPrimaryMetadataField("dc.title");
+        RelationshipTypeConfiguration redefined = new RelationshipTypeConfiguration(
+            "authority:ds-rel-test.contributor.author",
+            Set.of("Publication"),
+            Set.of("Person"),
+            "dc.title",
+            null,
+            Map.of(),
+            Map.of());
 
         Object originalConfigurations = ReflectionTestUtils.getField(
             relationshipConfigurationService, "configurations");
@@ -508,7 +511,7 @@ public class AuthorityBackedRelationshipLifecycleIT extends AbstractControllerIn
                                                        .getLeftPrimaryMetadataField().orElse(null),
                        equalTo("dc.title"));
             assertThat(relationshipConfigurationService.isMetadataDeletable(context, relationship,
-                                                                    getSingleAuthor(publication)), is(false));
+                                                                            getSingleAuthor(publication)), is(false));
 
             String token = getAuthToken(admin.getEmail(), password);
             List<Operation> ops = new ArrayList<>();

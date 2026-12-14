@@ -7,8 +7,6 @@
  */
 package org.dspace.content;
 
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -26,59 +24,130 @@ import org.dspace.content.enhancer.generator.RelationshipMetadataGenerator;
  * @author Ben Bosman (ben . bosman at atmire.com)
  */
 public class RelationshipTypeConfiguration {
-    private String id;
+    private final String id;
 
-    private String leftPrimaryMetadataField;
-    private String rightPrimaryMetadataField;
+    private final String leftPrimaryMetadataField;
+    private final String rightPrimaryMetadataField;
 
-    private Set<String> leftEntityTypes = new HashSet<>();
-    private Set<String> rightEntityTypes = new HashSet<>();
+    private final Set<String> leftEntityTypes;
+    private final Set<String> rightEntityTypes;
 
-    private Map<String, RelationshipMetadataGenerator> leftMetadataGenerators = new HashMap<>();
-    private Map<String, RelationshipMetadataGenerator> rightMetadataGenerators = new HashMap<>();
+    private final Map<String, RelationshipMetadataGenerator> leftMetadataGenerators;
+    private final Map<String, RelationshipMetadataGenerator> rightMetadataGenerators;
+
+    /**
+     * Creates a relationship configuration with the specified endpoint entity types,
+     * primary metadata fields and additional metadata generators.
+     *
+     * Primary metadata fields may be null when not configured.
+     * Empty entity-type sets represent unrestricted endpoints for authority-derived
+     * configurations.
+     */
+    public RelationshipTypeConfiguration(
+        String id,
+        Set<String> leftEntityTypes,
+        Set<String> rightEntityTypes,
+        String leftPrimaryMetadataField,
+        String rightPrimaryMetadataField,
+        Map<String, RelationshipMetadataGenerator> leftMetadataGenerators,
+        Map<String, RelationshipMetadataGenerator> rightMetadataGenerators) {
+
+        if (id == null || id.isBlank() || id.length() > 255) {
+            throw new IllegalArgumentException(
+                "A non-empty relationship config key of at most 255 characters is required");
+        }
+
+        this.id = id;
+        this.leftEntityTypes = Set.copyOf(leftEntityTypes);
+        this.rightEntityTypes = Set.copyOf(rightEntityTypes);
+        this.leftPrimaryMetadataField = leftPrimaryMetadataField;
+        this.rightPrimaryMetadataField = rightPrimaryMetadataField;
+        this.leftMetadataGenerators = copyMetadataGenerators(leftMetadataGenerators, "left");
+        this.rightMetadataGenerators = copyMetadataGenerators(rightMetadataGenerators, "right");
+    }
 
     public String getId() {
         return id;
-    }
-
-    public void setId(String id) {
-        if (id == null || id.isBlank() || id.length() > 255) {
-            throw new IllegalArgumentException(
-                    "A non-empty relationship config key of at most 255 characters is required");
-        }
-        this.id = id;
     }
 
     public Optional<String> getLeftPrimaryMetadataField() {
         return Optional.ofNullable(leftPrimaryMetadataField);
     }
 
-    public void setLeftPrimaryMetadataField(String field) {
-        this.leftPrimaryMetadataField = field;
-    }
-
     public Optional<String> getRightPrimaryMetadataField() {
         return Optional.ofNullable(rightPrimaryMetadataField);
     }
 
-    public void setRightPrimaryMetadataField(String field) {
-        this.rightPrimaryMetadataField = field;
-    }
-
     public Set<String> getLeftEntityTypes() {
-        return Set.copyOf(leftEntityTypes);
-    }
-
-    public void setLeftEntityTypes(Set<String> types) {
-        this.leftEntityTypes = new HashSet<>(types);
+        return leftEntityTypes;
     }
 
     public Set<String> getRightEntityTypes() {
-        return Set.copyOf(rightEntityTypes);
+        return rightEntityTypes;
     }
 
-    public void setRightEntityTypes(Set<String> types) {
-        this.rightEntityTypes = new HashSet<>(types);
+    public Map<String, RelationshipMetadataGenerator> getLeftMetadataGenerators() {
+        return leftMetadataGenerators;
+    }
+
+    public Map<String, RelationshipMetadataGenerator> getRightMetadataGenerators() {
+        return rightMetadataGenerators;
+    }
+
+    public Set<String> getLeftAdditionalMetadataFields() {
+        return leftMetadataGenerators.keySet();
+    }
+
+    public Set<String> getRightAdditionalMetadataFields() {
+        return rightMetadataGenerators.keySet();
+    }
+
+    /**
+     * Creates an immutable copy of the generator mappings while retaining
+     * the original generator instances.
+     */
+    private static Map<String, RelationshipMetadataGenerator> copyMetadataGenerators(
+        Map<String, RelationshipMetadataGenerator> generators, String side) {
+
+        if (generators.values().stream().anyMatch(Objects::isNull)) {
+            throw new IllegalArgumentException(
+                "Metadata generators cannot be null on the " + side + " endpoint");
+        }
+
+        return Map.copyOf(generators);
+    }
+
+    /**
+     * Creates a configuration with the supplied metadata generator mappings,
+     * preserving all other configuration properties.
+     *
+     * The original configuration remains unchanged.
+     *
+     * @param leftGenerators  metadata generators for the left endpoint
+     * @param rightGenerators metadata generators for the right endpoint
+     * @return a configuration with the supplied generator mappings
+     */
+    public RelationshipTypeConfiguration withMetadataGenerators(
+        Map<String, RelationshipMetadataGenerator> leftGenerators,
+        Map<String, RelationshipMetadataGenerator> rightGenerators) {
+
+        return new RelationshipTypeConfiguration(
+            id,
+            leftEntityTypes,
+            rightEntityTypes,
+            leftPrimaryMetadataField,
+            rightPrimaryMetadataField,
+            leftGenerators,
+            rightGenerators);
+    }
+
+    /**
+     * Checks whether the owner entity type is supported by the endpoint.
+     * An empty set allows any entity type, including untyped items.
+     */
+    private boolean matchesOwnerType(Set<String> entityTypes, String ownerEntityType) {
+        return entityTypes.isEmpty()
+            || (ownerEntityType != null && entityTypes.contains(ownerEntityType));
     }
 
     /**
@@ -88,11 +157,8 @@ public class RelationshipTypeConfiguration {
      * @throws IllegalArgumentException if neither endpoint or both endpoints match
      */
     public boolean isOwnerOnLeft(String field, String ownerEntityType) {
-        boolean left = field.equals(leftPrimaryMetadataField)
-            && (leftEntityTypes.isEmpty() || leftEntityTypes.contains(ownerEntityType));
-
-        boolean right = field.equals(rightPrimaryMetadataField)
-            && (rightEntityTypes.isEmpty() || rightEntityTypes.contains(ownerEntityType));
+        boolean left = field.equals(leftPrimaryMetadataField) && matchesOwnerType(leftEntityTypes, ownerEntityType);
+        boolean right = field.equals(rightPrimaryMetadataField) && matchesOwnerType(rightEntityTypes, ownerEntityType);
 
         if (left == right) {
             throw new IllegalArgumentException(
@@ -107,41 +173,7 @@ public class RelationshipTypeConfiguration {
      * Checks whether the field is configured as primary metadata for the given owner entity type.
      */
     public boolean mapsField(String field, String ownerEntityType) {
-        return (field.equals(leftPrimaryMetadataField)
-            && (leftEntityTypes.isEmpty() || leftEntityTypes.contains(ownerEntityType)))
-            || (field.equals(rightPrimaryMetadataField)
-            && (rightEntityTypes.isEmpty() || rightEntityTypes.contains(ownerEntityType)));
-    }
-
-    public Map<String, RelationshipMetadataGenerator> getLeftMetadataGenerators() {
-        return Map.copyOf(leftMetadataGenerators);
-    }
-
-    public void setLeftMetadataGenerators(Map<String, RelationshipMetadataGenerator> leftMetadataGenerators) {
-        if (leftMetadataGenerators.values().stream().anyMatch(Objects::isNull)) {
-            throw new IllegalArgumentException("Metadata generators cannot be null on the left endpoint");
-        }
-
-        this.leftMetadataGenerators = new HashMap<>(leftMetadataGenerators);
-    }
-
-    public Map<String, RelationshipMetadataGenerator> getRightMetadataGenerators() {
-        return Map.copyOf(rightMetadataGenerators);
-    }
-
-    public void setRightMetadataGenerators(Map<String, RelationshipMetadataGenerator> rightMetadataGenerators) {
-        if (rightMetadataGenerators.values().stream().anyMatch(Objects::isNull)) {
-            throw new IllegalArgumentException("Metadata generators cannot be null on the right endpoint");
-        }
-
-        this.rightMetadataGenerators = new HashMap<>(rightMetadataGenerators);
-    }
-
-    public Set<String> getLeftAdditionalMetadataFields() {
-        return Set.copyOf(leftMetadataGenerators.keySet());
-    }
-
-    public Set<String> getRightAdditionalMetadataFields() {
-        return Set.copyOf(rightMetadataGenerators.keySet());
+        return (field.equals(leftPrimaryMetadataField) && matchesOwnerType(leftEntityTypes, ownerEntityType))
+            || (field.equals(rightPrimaryMetadataField) && matchesOwnerType(rightEntityTypes, ownerEntityType));
     }
 }

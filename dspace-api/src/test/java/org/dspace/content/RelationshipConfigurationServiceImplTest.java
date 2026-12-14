@@ -120,13 +120,8 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
      * Creates a relationship configuration between Publication and Person entities.
      */
     private RelationshipTypeConfiguration configuration(String id, String leftField, String rightField) {
-        RelationshipTypeConfiguration result = new RelationshipTypeConfiguration();
-        result.setId(id);
-        result.setLeftEntityTypes(Set.of("Publication"));
-        result.setRightEntityTypes(Set.of("Person"));
-        result.setLeftPrimaryMetadataField(leftField);
-        result.setRightPrimaryMetadataField(rightField);
-        return result;
+        return new RelationshipTypeConfiguration(
+            id, Set.of("Publication"), Set.of("Person"), leftField, rightField, Map.of(), Map.of());
     }
 
     /**
@@ -134,6 +129,14 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
      */
     private void setConfigurations(RelationshipTypeConfiguration... configurations) {
         ReflectionTestUtils.setField(service, "configurations", Arrays.asList(configurations));
+    }
+
+    /**
+     * Replaces the default configuration and registers it with the service.
+     */
+    private void replaceConfiguration(RelationshipTypeConfiguration replacement) {
+        configuration = replacement;
+        setConfigurations(configuration);
     }
 
     /**
@@ -189,7 +192,9 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
      */
     @Test
     public void testMissingLeftEntityTypesRejectedAtStartup() {
-        configuration.setLeftEntityTypes(Set.of());
+        replaceConfiguration(new RelationshipTypeConfiguration(
+            configuration.getId(), Set.of(), Set.of("Person"),
+            "dc.contributor.author", "dc.relation.isAuthorOfPublication", Map.of(), Map.of()));
         assertThrows(IllegalArgumentException.class, () -> service.validateConfigurations());
     }
 
@@ -198,8 +203,7 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
      */
     @Test
     public void testConfigurationWithoutPrimaryFieldsIsAllowed() {
-        configuration.setLeftPrimaryMetadataField(null);
-        configuration.setRightPrimaryMetadataField(null);
+        replaceConfiguration(configuration(configuration.getId(), null, null));
         service.validateConfigurations();
     }
 
@@ -208,7 +212,7 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
      */
     @Test
     public void testInvalidPrimaryMetadataFieldRejectedAtStartup() {
-        configuration.setLeftPrimaryMetadataField("dc..author");
+        replaceConfiguration(configuration(configuration.getId(), "dc..author", "dc.relation.isAuthorOfPublication"));
 
         RelationshipConfigurationException exception =
             assertThrows(RelationshipConfigurationException.class,
@@ -224,7 +228,8 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
     @Test
     public void testPrimaryFieldCannotAlsoBeAdditionalOnLeft() {
         RelationshipMetadataGenerator generator = mock(RelationshipMetadataGenerator.class);
-        configuration.setLeftMetadataGenerators(Map.of("dc.contributor.author", generator));
+        replaceConfiguration(configuration.withMetadataGenerators(
+            Map.of("dc.contributor.author", generator), configuration.getRightMetadataGenerators()));
         assertThrows(IllegalArgumentException.class, () -> service.validateConfigurations());
     }
 
@@ -244,7 +249,8 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
 
         RelationshipMetadataGenerator generator = mock(RelationshipMetadataGenerator.class);
         when(generator.getSourceField()).thenReturn("dc.title");
-        configuration.setLeftMetadataGenerators(Map.of("person.identifier.orcid", generator));
+        replaceConfiguration(configuration.withMetadataGenerators(
+            Map.of("person.identifier.orcid", generator), configuration.getRightMetadataGenerators()));
 
         RelationshipTypeConfiguration resolved =
             service.getRelationshipConfigForCreation(context, relationship);
@@ -282,7 +288,8 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
 
         RelationshipMetadataGenerator generator = mock(RelationshipMetadataGenerator.class);
         when(generator.getSourceField()).thenReturn("dc.title");
-        configuration.setLeftMetadataGenerators(Map.of("person.identifier.orcid", generator));
+        replaceConfiguration(configuration.withMetadataGenerators(
+            Map.of("person.identifier.orcid", generator), configuration.getRightMetadataGenerators()));
 
         RelationshipTypeConfiguration resolved =
             service.findForMetadataValueForCreation(context, metadataValue("dc", "contributor", "author", leftItem));
@@ -304,7 +311,7 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
      */
     @Test
     public void testOneSidedPrimaryMetadataConfiguration() throws SQLException {
-        configuration.setRightPrimaryMetadataField(null);
+        replaceConfiguration(configuration(configuration.getId(), "dc.contributor.author", null));
         registerMetadataFields();
         when(itemService.getEntityTypeLabel(leftItem)).thenReturn("Publication");
 
@@ -321,7 +328,8 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
     public void testFindForMetadataValueDoesNotMatchAdditionalFields() throws SQLException {
         when(itemService.getEntityTypeLabel(leftItem)).thenReturn("Publication");
         RelationshipMetadataGenerator generator = mock(RelationshipMetadataGenerator.class);
-        configuration.setLeftMetadataGenerators(Map.of("person.identifier.orcid", generator));
+        replaceConfiguration(configuration.withMetadataGenerators(
+            Map.of("person.identifier.orcid", generator), configuration.getRightMetadataGenerators()));
         assertNull(service.findForMetadataValue(context, metadataValue("person", "identifier", "orcid", leftItem)));
     }
 
@@ -357,7 +365,8 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
     @Test
     public void testNonexistentAdditionalMetadataFieldIsIgnored() throws SQLException {
         RelationshipMetadataGenerator generator = mock(RelationshipMetadataGenerator.class);
-        configuration.setLeftMetadataGenerators(Map.of("person.identifier.orcid", generator));
+        replaceConfiguration(configuration.withMetadataGenerators(
+            Map.of("person.identifier.orcid", generator), configuration.getRightMetadataGenerators()));
 
         when(metadataFieldService.findByString(eq(context), any(String.class), eq('.')))
             .thenAnswer(invocation -> {
@@ -380,7 +389,8 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
     @Test
     public void testInvalidAdditionalMetadataFieldRejectedAtStartup() {
         RelationshipMetadataGenerator generator = mock(RelationshipMetadataGenerator.class);
-        configuration.setLeftMetadataGenerators(Map.of("dc..author", generator));
+        replaceConfiguration(configuration.withMetadataGenerators(
+            Map.of("dc..author", generator), configuration.getRightMetadataGenerators()));
 
         RelationshipConfigurationException exception =
             assertThrows(RelationshipConfigurationException.class,
@@ -398,7 +408,8 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
     public void testNonexistentSourceMetadataFieldDropsGenerator() throws SQLException {
         RelationshipMetadataGenerator generator = mock(RelationshipMetadataGenerator.class);
         when(generator.getSourceField()).thenReturn("person.identifier.orcid");
-        configuration.setLeftMetadataGenerators(Map.of("dc.description", generator));
+        replaceConfiguration(configuration.withMetadataGenerators(
+            Map.of("dc.description", generator), configuration.getRightMetadataGenerators()));
 
         when(metadataFieldService.findByString(eq(context), any(String.class), eq('.')))
             .thenAnswer(invocation -> "person.identifier.orcid".equals(invocation.getArgument(1))
@@ -418,7 +429,8 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
     @Test
     public void testMissingAdditionalFieldDropsGeneratorWithoutValidatingSource() throws SQLException {
         RelationshipMetadataGenerator generator = mock(RelationshipMetadataGenerator.class);
-        configuration.setLeftMetadataGenerators(Map.of("person.identifier.orcid", generator));
+        replaceConfiguration(configuration.withMetadataGenerators(
+            Map.of("person.identifier.orcid", generator), configuration.getRightMetadataGenerators()));
 
         when(metadataFieldService.findByString(eq(context), any(String.class), eq('.')))
             .thenAnswer(invocation -> ((String) invocation.getArgument(1)).startsWith("person.")
@@ -438,7 +450,8 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
     @Test
     public void testMissingSourceMetadataFieldRejectedAtStartup() {
         RelationshipMetadataGenerator generator = mock(RelationshipMetadataGenerator.class);
-        configuration.setLeftMetadataGenerators(Map.of("person.identifier.orcid", generator));
+        replaceConfiguration(configuration.withMetadataGenerators(
+            Map.of("person.identifier.orcid", generator), configuration.getRightMetadataGenerators()));
 
         RelationshipConfigurationException exception =
             assertThrows(RelationshipConfigurationException.class,
@@ -503,8 +516,8 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
         RelationshipMetadataGenerator rightGenerator = mock(RelationshipMetadataGenerator.class);
         when(leftGenerator.getSourceField()).thenReturn("person.identifier.orcid");
         when(rightGenerator.getSourceField()).thenReturn("dc.description");
-        configuration.setLeftMetadataGenerators(Map.of("person.identifier.orcid", leftGenerator));
-        configuration.setRightMetadataGenerators(Map.of("dc.description", rightGenerator));
+        replaceConfiguration(configuration.withMetadataGenerators(
+            Map.of("person.identifier.orcid", leftGenerator), Map.of("dc.description", rightGenerator)));
         registerMetadataFields();
 
         assertEquals("dc.contributor.author",
@@ -549,7 +562,7 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
         relationship.setRelationshipConfigKey("unknown:configuration");
 
         assertTrue(service.isMetadataDeletable(context, relationship,
-                                       metadataValue("dc", "contributor", "author", leftItem)));
+                                               metadataValue("dc", "contributor", "author", leftItem)));
     }
 
     /**
@@ -558,9 +571,9 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
     @Test
     public void testIsDeletableReturnsTrueForPrimaryMetadata() throws SQLException {
         assertTrue(service.isMetadataDeletable(context, relationship,
-                                       metadataValue("dc", "contributor", "author", leftItem)));
+                                               metadataValue("dc", "contributor", "author", leftItem)));
         assertTrue(service.isMetadataDeletable(context, relationship,
-                                       metadataValue("dc", "relation", "isAuthorOfPublication", rightItem)));
+                                               metadataValue("dc", "relation", "isAuthorOfPublication", rightItem)));
     }
 
     /**
@@ -569,7 +582,8 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
     @Test
     public void testIsDeletableReturnsFalseForNonPrimaryMetadata() throws SQLException {
         RelationshipMetadataGenerator generator = mock(RelationshipMetadataGenerator.class);
-        configuration.setLeftMetadataGenerators(Map.of("person.identifier.orcid", generator));
+        replaceConfiguration(configuration.withMetadataGenerators(
+            Map.of("person.identifier.orcid", generator), configuration.getRightMetadataGenerators()));
 
         MetadataValue additional = metadataValue("person", "identifier", "orcid", leftItem);
         assertTrue(service.isAdditionalMetadata(context, relationship, additional));
@@ -586,7 +600,7 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
         IllegalArgumentException exception =
             assertThrows(IllegalArgumentException.class,
                          () -> service.isMetadataDeletable(context, relationship,
-                                                   metadataValue("dc", "contributor", "author", leftItem)));
+                                                           metadataValue("dc", "contributor", "author", leftItem)));
 
         assertEquals("Missing relationship configuration key", exception.getMessage());
     }
@@ -601,7 +615,7 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
         IllegalArgumentException exception =
             assertThrows(IllegalArgumentException.class,
                          () -> service.isMetadataDeletable(context, relationship,
-                                                   metadataValue("dc", "contributor", "author", leftItem)));
+                                                           metadataValue("dc", "contributor", "author", leftItem)));
 
         assertEquals("Missing relationship configuration key", exception.getMessage());
     }
@@ -616,7 +630,7 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
         IllegalArgumentException exception =
             assertThrows(IllegalArgumentException.class,
                          () -> service.isMetadataDeletable(context, relationship,
-                                                   metadataValue("dc", "contributor", "author", leftItem)));
+                                                           metadataValue("dc", "contributor", "author", leftItem)));
 
         assertEquals("Missing relationship configuration key", exception.getMessage());
     }
@@ -631,7 +645,7 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
         IllegalArgumentException exception =
             assertThrows(IllegalArgumentException.class,
                          () -> service.isMetadataDeletable(context, relationship,
-                                                   metadataValue("dc", "contributor", "author", leftItem)));
+                                                           metadataValue("dc", "contributor", "author", leftItem)));
 
         assertTrue(exception.getMessage().startsWith("Duplicate relationship configuration key"));
     }
@@ -641,13 +655,15 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
      */
     @Test
     public void testIsDeletableRejectsEndpointMismatch() throws SQLException {
-        configuration.setLeftEntityTypes(Set.of("Book"));
+        replaceConfiguration(new RelationshipTypeConfiguration(
+            configuration.getId(), Set.of("Book"), Set.of("Person"),
+            "dc.contributor.author", "dc.relation.isAuthorOfPublication", Map.of(), Map.of()));
         mockOwnerEntityTypes();
 
         IllegalArgumentException exception =
             assertThrows(IllegalArgumentException.class,
                          () -> service.isMetadataDeletable(context, relationship,
-                                                   metadataValue("dc", "contributor", "author", leftItem)));
+                                                           metadataValue("dc", "contributor", "author", leftItem)));
 
         assertTrue(exception.getMessage().startsWith(
             "Relationship configuration authority:dc.contributor.author does not support the relationship endpoints"));
@@ -720,8 +736,7 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
 
     @Test
     public void testSamePrimaryMetadataFieldOnBothEndpoints() throws SQLException {
-        configuration.setLeftPrimaryMetadataField("dc.title");
-        configuration.setRightPrimaryMetadataField("dc.title");
+        replaceConfiguration(configuration(configuration.getId(), "dc.title", "dc.title"));
         registerMetadataFields();
 
         MetadataValue leftMetadata = metadataValue("dc", "title", null, leftItem);
@@ -748,10 +763,9 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
         RelationshipMetadataGenerator invalidGenerator = mock(RelationshipMetadataGenerator.class);
         when(validGenerator.getSourceField()).thenReturn("dc.title");
 
-        configuration.setLeftMetadataGenerators(Map.of(
-            "dc.description", validGenerator,
-            "person.identifier.orcid", invalidGenerator
-        ));
+        replaceConfiguration(configuration.withMetadataGenerators(
+            Map.of("dc.description", validGenerator, "person.identifier.orcid", invalidGenerator),
+            configuration.getRightMetadataGenerators()));
 
         when(metadataFieldService.findByString(eq(context), any(String.class), eq('.')))
             .thenAnswer(invocation -> {
@@ -764,6 +778,31 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
         assertEquals(Set.of("dc.description"), resolved.getLeftAdditionalMetadataFields());
         assertSame(validGenerator, resolved.getLeftMetadataGenerators().get("dc.description"));
         assertFalse(resolved.getLeftMetadataGenerators().containsKey("person.identifier.orcid"));
+
+        // Filtering must not modify the original configuration or recreate valid generators.
+        assertSame(validGenerator, configuration.getLeftMetadataGenerators().get("dc.description"));
+        assertSame(invalidGenerator, configuration.getLeftMetadataGenerators().get("person.identifier.orcid"));
+    }
+
+    @Test
+    public void testAllValidMetadataGeneratorsReuseOriginalConfiguration() throws SQLException {
+        RelationshipMetadataGenerator leftGenerator = mock(RelationshipMetadataGenerator.class);
+        RelationshipMetadataGenerator rightGenerator = mock(RelationshipMetadataGenerator.class);
+        when(leftGenerator.getSourceField()).thenReturn("dc.title");
+        when(rightGenerator.getSourceField()).thenReturn("dc.description");
+
+        replaceConfiguration(configuration.withMetadataGenerators(
+            Map.of("additional.identifier.orcid", leftGenerator),
+            Map.of("additional.affiliation.name", rightGenerator)));
+        registerMetadataFields();
+
+        RelationshipTypeConfiguration resolved = service.getRelationshipConfig(context, relationship);
+
+        assertSame(configuration, resolved);
+        assertSame(configuration.getLeftMetadataGenerators(), resolved.getLeftMetadataGenerators());
+        assertSame(configuration.getRightMetadataGenerators(), resolved.getRightMetadataGenerators());
+        assertSame(leftGenerator, resolved.getLeftMetadataGenerators().get("additional.identifier.orcid"));
+        assertSame(rightGenerator, resolved.getRightMetadataGenerators().get("additional.affiliation.name"));
     }
 
     /**
@@ -783,8 +822,9 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
 
     @Test
     public void testOverlappingPrimaryMetadataMappingsRejectedAtStartup() {
-        RelationshipTypeConfiguration another = configuration("another", "dc.contributor.author", null);
-        another.setLeftEntityTypes(Set.of("Publication", "Book"));
+        RelationshipTypeConfiguration another = new RelationshipTypeConfiguration(
+            "another", Set.of("Publication", "Book"), Set.of("Person"),
+            "dc.contributor.author", null, Map.of(), Map.of());
 
         setConfigurations(configuration, another);
 
@@ -799,8 +839,9 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
 
     @Test
     public void testDisjointPrimaryMetadataMappingsAllowedAtStartup() {
-        RelationshipTypeConfiguration another = configuration("dataset-person", "dc.contributor.author", null);
-        another.setLeftEntityTypes(Set.of("DataSet"));
+        RelationshipTypeConfiguration another = new RelationshipTypeConfiguration(
+            "dataset-person", Set.of("DataSet"), Set.of("Person"),
+            "dc.contributor.author", null, Map.of(), Map.of());
 
         setConfigurations(configuration, another);
 
@@ -809,8 +850,9 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
 
     @Test
     public void testCrossSidePrimaryMetadataConflictRejectedAtStartup() {
-        RelationshipTypeConfiguration another = configuration("another", null, "dc.contributor.author");
-        another.setRightEntityTypes(Set.of("Publication", "Person"));
+        RelationshipTypeConfiguration another = new RelationshipTypeConfiguration(
+            "another", Set.of("Publication"), Set.of("Publication", "Person"),
+            null, "dc.contributor.author", Map.of(), Map.of());
 
         setConfigurations(configuration, another);
 
@@ -825,26 +867,25 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
 
     @Test
     public void testSamePrimaryFieldOnDisjointEndpointsAllowedAtStartup() {
-        configuration.setLeftPrimaryMetadataField("dc.title");
-        configuration.setRightPrimaryMetadataField("dc.title");
+        replaceConfiguration(configuration(configuration.getId(), "dc.title", "dc.title"));
 
         service.validateConfigurations();
     }
 
     @Test
     public void testSamePrimaryFieldOnOverlappingEndpointsRejectedAtStartup() {
-        configuration.setLeftPrimaryMetadataField("dc.title");
-        configuration.setRightPrimaryMetadataField("dc.title");
-        configuration.setRightEntityTypes(Set.of("Publication", "Person"));
+        replaceConfiguration(new RelationshipTypeConfiguration(
+            configuration.getId(), Set.of("Publication"), Set.of("Publication", "Person"),
+            "dc.title", "dc.title", Map.of(), Map.of()));
 
         assertThrows(IllegalArgumentException.class, () -> service.validateConfigurations());
     }
 
     @Test
     public void testFindForMetadataValueSelectsConfigurationByOwnerEntityType() throws SQLException {
-        RelationshipTypeConfiguration datasetConfiguration =
-            configuration("dataset-person", "dc.contributor.author", null);
-        datasetConfiguration.setLeftEntityTypes(Set.of("DataSet"));
+        RelationshipTypeConfiguration datasetConfiguration = new RelationshipTypeConfiguration(
+            "dataset-person", Set.of("DataSet"), Set.of("Person"),
+            "dc.contributor.author", null, Map.of(), Map.of());
 
         setConfigurations(configuration, datasetConfiguration);
         registerMetadataFields();
@@ -891,7 +932,7 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
         assertEquals(fallback.getLeftEntityTypes(),
                      service.getRelationshipConfig(context, datasetRelationship).getLeftEntityTypes());
         assertTrue(service.isPrimaryMetadata(context, datasetRelationship,
-            metadataValue("dc", "contributor", "author", dataset)));
+                                             metadataValue("dc", "contributor", "author", dataset)));
     }
 
     @Test
@@ -902,15 +943,14 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
         when(itemService.getEntityTypeLabel(rightItem)).thenReturn("Person");
 
         assertSame(configuration, service.findForMetadataValue(context,
-            metadataValue("dc", "contributor", "author", leftItem)));
+                                                               metadataValue("dc", "contributor", "author", leftItem)));
         assertSame(configuration, service.getRelationshipConfig(context, relationship));
 
-        RelationshipTypeConfiguration fallback = new RelationshipTypeConfiguration();
-        fallback.setId("authority:dc.contributor.author");
-        fallback.setLeftPrimaryMetadataField("dc.contributor.author");
-        fallback.setRightEntityTypes(Set.of("Person"));
+        RelationshipTypeConfiguration fallback = new RelationshipTypeConfiguration(
+            "authority:dc.contributor.author", Set.of(), Set.of("Person"),
+            "dc.contributor.author", null, Map.of(), Map.of());
         assertThrows(IllegalArgumentException.class,
-            () -> service.validateForCreation(context, fallback, leftItem, rightItem, true));
+                     () -> service.validateForCreation(context, fallback, leftItem, rightItem, true));
     }
 
     @Test
@@ -935,24 +975,24 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
     public void testValidateForCreationRejectsUnknownKey() {
         RelationshipTypeConfiguration unknown = configuration("unknown-key", "dc.contributor.author", null);
         assertThrows(IllegalArgumentException.class,
-            () -> service.validateForCreation(context, unknown, leftItem, rightItem, false));
+                     () -> service.validateForCreation(context, unknown, leftItem, rightItem, false));
     }
 
     @Test
     public void testValidateForCreationRejectsMismatchedSemantics() throws SQLException {
         registerMetadataFields();
-        RelationshipTypeConfiguration incompatible =
-            configuration("authority:dc.contributor.author", "dc.contributor.author", null);
-        incompatible.setLeftEntityTypes(Set.of("DataSet"));
+        RelationshipTypeConfiguration incompatible = new RelationshipTypeConfiguration(
+            "authority:dc.contributor.author", Set.of("DataSet"), Set.of("Person"),
+            "dc.contributor.author", null, Map.of(), Map.of());
         assertThrows(IllegalArgumentException.class,
-            () -> service.validateForCreation(context, incompatible, leftItem, rightItem, false));
+                     () -> service.validateForCreation(context, incompatible, leftItem, rightItem, false));
     }
 
     @Test
     public void testValidateForCreationChecksRegisteredPrimaryFields() {
         // The supplied configuration is known, but its primary metadata field is not in the registry.
         assertThrows(RelationshipConfigurationException.class,
-            () -> service.validateForCreation(context, configuration, leftItem, rightItem, false));
+                     () -> service.validateForCreation(context, configuration, leftItem, rightItem, false));
     }
 
     @Test
@@ -1017,10 +1057,9 @@ public class RelationshipConfigurationServiceImplTest extends AbstractIntegratio
 
         when(validGenerator.getSourceField()).thenReturn("dc.title");
 
-        configuration.setLeftMetadataGenerators(Map.of(
-            "dc.description", validGenerator,
-            "person.identifier.orcid", invalidGenerator
-        ));
+        replaceConfiguration(configuration.withMetadataGenerators(
+            Map.of("dc.description", validGenerator, "person.identifier.orcid", invalidGenerator),
+            configuration.getRightMetadataGenerators()));
 
         when(metadataFieldService.findByString(eq(context), any(String.class), eq('.')))
             .thenAnswer(invocation -> {

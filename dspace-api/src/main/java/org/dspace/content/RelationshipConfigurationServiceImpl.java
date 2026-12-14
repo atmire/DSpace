@@ -231,17 +231,18 @@ public class RelationshipConfigurationServiceImpl implements RelationshipConfigu
 
     /**
      * Validates that primary metadata fields exist in the metadata registry and filters out
-     * additional metadata fields that are not registered.
+     * metadata generators whose target or source fields are not registered.
      *
-     * Missing primary metadata fields and missing generator source fields invalidate the relationship configuration.
-     * Missing additional metadata fields are logged and excluded from the resolved configuration.
+     * Missing primary metadata fields invalidate the relationship configuration.
+     * Generators referencing missing target or source metadata fields are logged and
+     * excluded from the resolved configuration.
      *
      * @param context       current DSpace context
      * @param configuration relationship configuration to validate
      * @return the original configuration if all fields are valid, or a filtered configuration
-     *         containing only registered additional metadata fields
-     * @throws RelationshipConfigurationException if a configured primary or source metadata field does not exist
-     * @throws SQLException if an error occurs while accessing the metadata registry
+     * containing only generators with registered target and source metadata fields
+     * @throws RelationshipConfigurationException if a configured primary metadata field does not exist
+     * @throws SQLException                       if an error occurs while accessing the metadata registry
      */
     private RelationshipTypeConfiguration validateMetadataFields(Context context,
                                                                  RelationshipTypeConfiguration configuration)
@@ -271,16 +272,7 @@ public class RelationshipConfigurationServiceImpl implements RelationshipConfigu
         }
 
         // Preserve the relationship configuration while excluding unregistered additional metadata fields.
-        RelationshipTypeConfiguration filtered = new RelationshipTypeConfiguration();
-        filtered.setId(configuration.getId());
-        filtered.setLeftEntityTypes(configuration.getLeftEntityTypes());
-        filtered.setRightEntityTypes(configuration.getRightEntityTypes());
-        filtered.setLeftPrimaryMetadataField(configuration.getLeftPrimaryMetadataField().orElse(null));
-        filtered.setRightPrimaryMetadataField(configuration.getRightPrimaryMetadataField().orElse(null));
-        filtered.setLeftMetadataGenerators(leftGenerators);
-        filtered.setRightMetadataGenerators(rightGenerators);
-
-        return filtered;
+        return configuration.withMetadataGenerators(leftGenerators, rightGenerators);
     }
 
     /**
@@ -307,12 +299,15 @@ public class RelationshipConfigurationServiceImpl implements RelationshipConfigu
      * Because every generator backs an additional field, a generator whose source field is missing is logged and
      * dropped as well, following the same severity rule.
      *
+     * The original generator mappings are reused when all generators are valid.
+     * Otherwise, a filtered map is created while retaining the original valid generator instances.
+     *
      * @param context         current DSpace context
      * @param configurationId stable identifier of the relationship configuration
      * @param side            endpoint owning the generators
      * @param generators      additional metadata generators keyed by target metadata field
-     * @return a map containing only generators for registered metadata fields
-     * @throws RelationshipConfigurationException if a generator source metadata field does not exist
+     * @return the original map if all generators are valid, or a filtered map containing only
+     * generators with registered target and source metadata fields
      * @throws SQLException if an error occurs while accessing the metadata registry
      */
     private Map<String, RelationshipMetadataGenerator> filterMetadataGenerators(
@@ -321,7 +316,7 @@ public class RelationshipConfigurationServiceImpl implements RelationshipConfigu
         String side,
         Map<String, RelationshipMetadataGenerator> generators) throws SQLException {
 
-        Map<String, RelationshipMetadataGenerator> validGenerators = new HashMap<>();
+        Map<String, RelationshipMetadataGenerator> validGenerators = null;
 
         for (Map.Entry<String, RelationshipMetadataGenerator> entry : generators.entrySet()) {
             String field = entry.getKey();
@@ -329,24 +324,28 @@ public class RelationshipConfigurationServiceImpl implements RelationshipConfigu
             if (!metadataFieldExists(context, field)) {
                 log.error("Relationship configuration {} references a nonexistent additional metadata field: {}",
                           configurationId, field);
-                continue;
-            }
+            } else {
+                // Validate the source field declared by the generator, which is read on the related item.
+                String sourceField = entry.getValue().getSourceField();
 
-            // Validate the source field declared by the generator, which is read on the related item.
-            // A generator backs an additional field, so a missing source field follows the additional
-            // severity rule: log it and drop this generator instead of invalidating the configuration.
-            String sourceField = entry.getValue().getSourceField();
-            if (sourceField == null || !metadataFieldExists(context, sourceField)) {
+                if (sourceField != null && metadataFieldExists(context, sourceField)) {
+                    continue;
+                }
+
                 log.error("Relationship configuration {} references a generator for {} with a nonexistent " +
                               "source metadata field: {} on the {} endpoint",
                           configurationId, field, sourceField, side);
-                continue;
             }
 
-            validGenerators.put(field, entry.getValue());
+            // Only copy the generator mappings when an invalid generator must be excluded.
+            if (validGenerators == null) {
+                validGenerators = new HashMap<>(generators);
+            }
+
+            validGenerators.remove(field);
         }
 
-        return validGenerators;
+        return validGenerators == null ? generators : validGenerators;
     }
 
     /**
@@ -528,13 +527,16 @@ public class RelationshipConfigurationServiceImpl implements RelationshipConfigu
         // Validate the dynamically resolved authority field, which bypasses startup validation.
         validateMetadataField(AUTHORITY_PREFIX + field, "left", field, MetadataFieldRole.PRIMARY);
 
-        RelationshipTypeConfiguration configuration = new RelationshipTypeConfiguration();
-        configuration.setId(AUTHORITY_PREFIX + field);
-        configuration.setLeftPrimaryMetadataField(field);
         // Allow all entity types supported by the configured authority.
         // Use an explicit Spring definition for custom relationship configurations or inverse anchors.
-        configuration.setRightEntityTypes(Set.of(targetTypes));
-        return configuration;
+        return new RelationshipTypeConfiguration(
+            AUTHORITY_PREFIX + field,
+            Set.of(),
+            Set.of(targetTypes),
+            field,
+            null,
+            Map.of(),
+            Map.of());
     }
 
     @Override

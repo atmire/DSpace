@@ -15,19 +15,22 @@
            https://www.springframework.org/schema/beans/spring-beans.xsd">
 
     <bean id="testPublicationAuthorRelationship" class="org.dspace.content.RelationshipTypeConfiguration">
-        <property name="id" value="authority:ds-rel-test.contributor.author"/>
-        <property name="leftEntityTypes">
+        <constructor-arg name="id" value="authority:ds-rel-test.contributor.author"/>
+        <constructor-arg name="leftEntityTypes">
             <set>
                 <value>Publication</value>
             </set>
-        </property>
-        <property name="rightEntityTypes">
+        </constructor-arg>
+        <constructor-arg name="rightEntityTypes">
             <set>
                 <value>Person</value>
             </set>
-        </property>
-        <property name="leftPrimaryMetadataField" value="ds-rel-test.contributor.author"/>
-        <property name="leftMetadataGenerators">
+        </constructor-arg>
+        <constructor-arg name="leftPrimaryMetadataField" value="ds-rel-test.contributor.author"/>
+        <constructor-arg name="rightPrimaryMetadataField">
+            <null/>
+        </constructor-arg>
+        <constructor-arg name="leftMetadataGenerators">
             <map>
                 <entry key="additional.test.orcid">
                     <bean class="org.dspace.content.enhancer.generator.impl.SourceFieldMetadataGenerator">
@@ -35,7 +38,10 @@
                     </bean>
                 </entry>
             </map>
-        </property>
+        </constructor-arg>
+        <constructor-arg name="rightMetadataGenerators">
+            <map/>
+        </constructor-arg>
     </bean>
 
 </beans>

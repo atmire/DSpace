@@ -13,6 +13,7 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.notNullValue;
 import static org.hamcrest.Matchers.nullValue;
 
+import java.util.Map;
 import java.util.Set;
 
 import org.dspace.AbstractIntegrationTestWithDatabase;
@@ -45,39 +46,42 @@ public class UnifiedRelationshipPersistenceIT extends AbstractIntegrationTestWit
         RelationshipService relationships = ContentServiceFactory.getInstance().getRelationshipService();
         MetadataValueService metadata = ContentServiceFactory.getInstance().getMetadataValueService();
         AuthorityBackedRelationshipService service =
-                dspace.getServiceManager().getServiceByName(
-                        AuthorityBackedRelationshipServiceImpl.class.getCanonicalName(),
-                        AuthorityBackedRelationshipService.class
-                );
+            dspace.getServiceManager().getServiceByName(
+                AuthorityBackedRelationshipServiceImpl.class.getCanonicalName(),
+                AuthorityBackedRelationshipService.class
+            );
         Community community = CommunityBuilder.createCommunity(context).withName("migration").build();
         Collection collection = CollectionBuilder.createCollection(context, community).withName("migration").build();
         Item publication = ItemBuilder.createItem(context, collection).withTitle("publication")
-            .withEntityType("Publication").build();
+                                      .withEntityType("Publication").build();
         Item person = ItemBuilder.createItem(context, collection).withTitle("Jane Anwall")
-            .withEntityType("Person").build();
+                                 .withEntityType("Person").build();
         EntityType publicationType = EntityTypeBuilder.createEntityTypeBuilder(context, "Publication").build();
         EntityType personType = EntityTypeBuilder.createEntityTypeBuilder(context, "Person").build();
         RelationshipType legacyType = RelationshipTypeBuilder.createRelationshipTypeBuilder(context,
             publicationType, personType, "isAuthorOfPublication", "isPublicationOfAuthor", 0, null, 0, null).build();
         Relationship legacy = RelationshipBuilder.createRelationshipBuilder(context, publication, person, legacyType)
-            .withLeftPlace(1).withRightwardValue("Smith, Jane").build();
+                                                 .withLeftPlace(1).withRightwardValue("Smith, Jane").build();
         Integer legacyId = legacy.getID();
 
-        RelationshipTypeConfiguration definition = new RelationshipTypeConfiguration();
-        definition.setId("poc-publication-author");
-        definition.setLeftPrimaryMetadataField("dc.contributor.author");
-        definition.setLeftEntityTypes(Set.of("Publication"));
-        definition.setRightEntityTypes(Set.of("Person", "OrgUnit"));
+        RelationshipTypeConfiguration definition = new RelationshipTypeConfiguration(
+            "poc-publication-author",
+            Set.of("Publication"),
+            Set.of("Person", "OrgUnit"),
+            "dc.contributor.author",
+            null,
+            Map.of(),
+            Map.of());
         RelationshipConfigurationServiceImpl configurations =
-                dspace.getServiceManager().getServiceByName(
-                        RelationshipConfigurationServiceImpl.class.getCanonicalName(),
-                        RelationshipConfigurationServiceImpl.class
-                );
+            dspace.getServiceManager().getServiceByName(
+                RelationshipConfigurationServiceImpl.class.getCanonicalName(),
+                RelationshipConfigurationServiceImpl.class
+            );
         Object previous = ReflectionTestUtils.getField(configurations, "configurations");
         ReflectionTestUtils.setField(configurations, "configurations", java.util.List.of(definition));
         try {
             MetadataField field = ContentServiceFactory.getInstance().getMetadataFieldService()
-                .findByElement(context, "dc", "contributor", "author");
+                                                       .findByElement(context, "dc", "contributor", "author");
             MetadataValue value = metadata.create(context, publication, field);
             value.setValue(legacy.getRightwardValue());
             value.setPlace(legacy.getLeftPlace());
@@ -104,11 +108,11 @@ public class UnifiedRelationshipPersistenceIT extends AbstractIntegrationTestWit
             assertThat(metadata.findByRelationship(context, legacy), hasSize(1));
             assertThat(relationships.findByItem(context, person), hasSize(1));
             assertThat(ContentServiceFactory.getInstance().getRelationshipTypeService()
-                .find(context, legacyType.getID()), notNullValue());
+                                            .find(context, legacyType.getID()), notNullValue());
             // The migrated relationship does not produce any relationship metadata value.
             assertThat(ContentServiceFactory.getInstance().getRelationshipMetadataService()
-                .findRelationshipMetadataValueForItemRelationship(context, publication,
-                    "Publication", legacy, true), hasSize(0));
+                                            .findRelationshipMetadataValueForItemRelationship(context, publication,
+                                                                "Publication", legacy, true), hasSize(0));
         } finally {
             // Remove this fixture's relationship before removing its temporary definition.
             Relationship current = relationships.find(context, legacyId);
